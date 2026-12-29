@@ -63,7 +63,7 @@ const POINTER: [(f32, f32); 7] = [
 ];
 
 /// From this size on the pointer has its eye; in a smaller icon it would be a smudge.
-const EYE_FROM: u32 = 24;
+const EYE_FROM: u32 = 32;
 
 /// The logo in its own units, to fill with the even-odd rule: the eye is a hole in the pointer
 /// and its pupil is solid again.
@@ -211,7 +211,7 @@ mod tests {
     #[test]
     fn a_small_icon_has_no_eye() {
         let eye = (100.0, 112.0);
-        assert_eq!(alpha(&draw(IDLE, 16), 16, eye), 255);
+        assert_eq!(alpha(&draw(IDLE, 24), 24, eye), 255);
         assert!(alpha(&draw(IDLE, 48), 48, eye) < 60);
     }
 }
