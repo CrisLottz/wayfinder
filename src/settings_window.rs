@@ -151,7 +151,7 @@ impl HasWindowHandle for Parent {
 fn create(title: &str, glass: bool) -> Result<HWND> {
     unsafe {
         let instance = GetModuleHandleW(None)?;
-        // The program's logo, as on the desktop and in the taskbar; the drawn ring without it.
+        // The program's logo, as on the desktop and in the taskbar; the tray icon's drawing without it.
         let (icon, small) = match (crate::icon::program(true), crate::icon::program(false)) {
             (Some(big), Some(small)) => (big, small),
             _ => {

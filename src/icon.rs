@@ -1,9 +1,9 @@
-//! The tray icon, drawn at runtime so it needs no image file: a ring with a dot, the same mark
-//! the overlay draws on screen. Its colour says what Wayfinder is doing. Windows use the
-//! program's own icon, the logo `build.rs` puts into it.
+//! The tray icon, drawn at runtime so it needs no image file: the logo of `docs/brand/`, a
+//! pointer inside four corners, in one colour that says what Wayfinder is doing. Windows use the
+//! program's own icon, the logo in full that `build.rs` puts into it.
 
 use anyhow::{Context, Result};
-use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
+use tiny_skia::{FillRule, Paint, Path, PathBuilder, Pixmap, Transform};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS,
     DeleteObject, GetDC, ReleaseDC,
@@ -48,24 +48,70 @@ pub fn program(big: bool) -> Option<HICON> {
     }
 }
 
+/// The logo's square inside its 240-unit drawing: from the outside of one corner to the other.
+const LOGO: (f32, f32) = (22.0, 218.0);
+
+/// The logo's pointer (`docs/brand/wayfinder_logo_solid.svg`).
+const POINTER: [(f32, f32); 7] = [
+    (82.92, 47.12),
+    (82.92, 179.6),
+    (113.16, 149.36),
+    (134.76, 196.88),
+    (154.92, 188.24),
+    (133.32, 140.72),
+    (175.08, 140.72),
+];
+
+/// From this size on the pointer has its eye; in a smaller icon it would be a smudge.
+const EYE_FROM: u32 = 32;
+
+/// The logo in its own units, to fill with the even-odd rule: the eye is a hole in the pointer
+/// and its pupil is solid again.
+fn logo(eye: bool) -> Option<Path> {
+    let mut path = PathBuilder::new();
+    let mut polygon = |points: &[(f32, f32)]| {
+        path.move_to(points[0].0, points[0].1);
+        for &(x, y) in &points[1..] {
+            path.line_to(x, y);
+        }
+        path.close();
+    };
+    let corner = [
+        (22.0, 22.0),
+        (67.0, 22.0),
+        (67.0, 32.0),
+        (32.0, 32.0),
+        (32.0, 67.0),
+        (22.0, 67.0),
+    ];
+    for (right, bottom) in [(false, false), (true, false), (false, true), (true, true)] {
+        let flip = |v: f32, other: bool| if other { 240.0 - v } else { v };
+        polygon(&corner.map(|(x, y)| (flip(x, right), flip(y, bottom))));
+    }
+    polygon(&POINTER);
+    if eye {
+        // Lower and simpler than the logo's, so that it stays inside the pointer when small.
+        path.move_to(92.7, 112.0);
+        path.quad_to(111.7, 90.0, 130.7, 112.0);
+        path.quad_to(111.7, 134.0, 92.7, 112.0);
+        path.close();
+        path.push_circle(111.7, 112.0, 5.5);
+    }
+    path.finish()
+}
+
 /// The icon's pixels: straight (not premultiplied) RGBA, row by row.
 pub fn draw(rgba: [u8; 4], size: u32) -> Vec<u8> {
     let mut pixmap = Pixmap::new(size, size).expect("icon size is not zero");
-    let s = size as f32;
     let mut paint = Paint {
         anti_alias: true,
         ..Default::default()
     };
     paint.set_color_rgba8(rgba[0], rgba[1], rgba[2], rgba[3]);
-    let stroke = Stroke {
-        width: (s * 0.14).max(1.5),
-        ..Default::default()
-    };
-    if let Some(ring) = PathBuilder::from_circle(s / 2.0, s / 2.0, s * 0.38) {
-        pixmap.stroke_path(&ring, &paint, &stroke, Transform::identity(), None);
-    }
-    if let Some(dot) = PathBuilder::from_circle(s / 2.0, s / 2.0, s * 0.15) {
-        pixmap.fill_path(&dot, &paint, FillRule::Winding, Transform::identity(), None);
+    let scale = size as f32 / (LOGO.1 - LOGO.0);
+    let place = Transform::from_translate(-LOGO.0, -LOGO.0).post_scale(scale, scale);
+    if let Some(logo) = logo(size >= EYE_FROM) {
+        pixmap.fill_path(&logo, &paint, FillRule::EvenOdd, place, None);
     }
     pixmap
         .pixels()
@@ -134,14 +180,38 @@ pub fn make(rgba: [u8; 4]) -> Result<HICON> {
 mod tests {
     use super::*;
 
+    /// The alpha of the pixel at a point of the logo's drawing.
+    fn alpha(px: &[u8], size: usize, (x, y): (f32, f32)) -> u8 {
+        let at = |v: f32| ((v - LOGO.0) / (LOGO.1 - LOGO.0) * size as f32) as usize;
+        px[(at(y) * size + at(x)) * 4 + 3]
+    }
+
     #[test]
-    fn the_icon_is_a_ring_with_a_dot() {
-        let px = draw(IDLE, 32);
-        let alpha = |x: usize, y: usize| px[(y * 32 + x) * 4 + 3];
-        assert_eq!(alpha(16, 16), 255, "the dot");
-        assert_eq!(alpha(16, 4), 255, "the ring");
-        assert_eq!(alpha(16, 9), 0, "the gap between them");
-        assert_eq!(alpha(0, 0), 0, "the corner");
-        assert_eq!(&px[(16 * 32 + 16) * 4..][..3], &IDLE[..3]);
+    fn the_icon_is_the_logo_in_one_colour() {
+        for size in [16, 20, 24, 32, 48] {
+            let px = draw(IDLE, size);
+            let alpha = |point| alpha(&px, size as usize, point);
+            for corner in [(25.0, 25.0), (215.0, 25.0), (25.0, 215.0), (215.0, 215.0)] {
+                assert!(alpha(corner) > 150, "corner {corner:?} at {size}");
+            }
+            assert_eq!(alpha((104.0, 142.0)), 255, "the pointer at {size}");
+            assert_eq!(alpha((120.0, 25.0)), 0, "between two corners at {size}");
+            assert_eq!(alpha((190.0, 100.0)), 0, "beside the pointer at {size}");
+            assert!(
+                px.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|p| p[3] == 255)
+                    .all(|p| *p == IDLE),
+                "one colour at {size}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_small_icon_has_no_eye() {
+        let eye = (100.0, 112.0);
+        assert_eq!(alpha(&draw(IDLE, 24), 24, eye), 255);
+        assert!(alpha(&draw(IDLE, 48), 48, eye) < 60);
     }
 }
