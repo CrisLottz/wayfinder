@@ -218,7 +218,7 @@ The icon's menu:
 
 To have it **do** the task in any case, press **Ctrl+Alt+Shift+Space** (`do_hotkey`), or start the request with "do it…" / "hazlo…" ("hazlo: cambia a modo científico"). Just "do it" after an answer does what it just showed you. See [Do it](#do-it).
 
-The icon's colour says what it is doing: pink waiting, red listening, amber thinking, teal doing.
+The icon is Wayfinder's logo, and its colour says what it is doing: pink waiting, red listening, amber thinking, teal doing.
 
 ## How it finds things
 
